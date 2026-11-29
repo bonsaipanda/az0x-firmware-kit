@@ -17,3 +17,6 @@ CONFIG_ASH_BASH_COMPAT=y
 CONFIG_FEATURE_SH_MATH=y
 CONFIG_FEATURE_SH_MATH_64=y
 CONFIG_KILLALL5=y
+# The clock from the internet (HTTPS checks certificates' dates).
+CONFIG_NTPD=y
+# CONFIG_FEATURE_NTPD_SERVER is not set

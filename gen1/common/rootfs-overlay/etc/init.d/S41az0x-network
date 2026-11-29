@@ -5,6 +5,8 @@
 #   If /data didn't mount, a tmpfs stands in so the system still boots.
 # - Ethernet (eth0): DHCP in the background, whenever a cable is plugged in.
 # - Wi-Fi (wlan0): started if /data/az0x/wpa_supplicant.conf exists.
+# - The clock: BusyBox ntpd sets it from pool.ntp.org once a network is up
+#   (HTTPS needs the right date to trust a server's certificate).
 #   Example file:
 #       ctrl_interface=/run/wpa_supplicant
 #       network={
@@ -33,6 +35,9 @@ start() {
 	if [ -f "$STATE/wpa_supplicant.conf" ]; then
 		wifi </dev/null >/dev/null 2>&1 &
 	fi
+
+	# Keeps trying until a network and DNS answer.
+	command -v ntpd >/dev/null 2>&1 && ntpd -p pool.ntp.org </dev/null >/dev/null 2>&1
 }
 
 wifi() {
@@ -59,6 +64,7 @@ stop() {
 	for f in /run/udhcpc.*.pid /run/wpa_supplicant.pid; do
 		[ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null
 	done
+	killall ntpd 2>/dev/null
 }
 
 case "$1" in

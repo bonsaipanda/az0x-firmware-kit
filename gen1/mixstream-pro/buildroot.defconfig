@@ -56,6 +56,13 @@ BR2_PACKAGE_IW=y
 BR2_PACKAGE_WPA_SUPPLICANT=y
 BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
 BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
+# HTTPS for apps (Djaia's cover art search loads libcurl at runtime): curl's
+# library with OpenSSL, and the CA certificates to check servers with.
+# Licences: curl (MIT style), OpenSSL 3 (Apache-2.0), ca-certificates (MPL-2.0).
+BR2_PACKAGE_OPENSSL=y
+BR2_PACKAGE_LIBCURL=y
+BR2_PACKAGE_LIBCURL_OPENSSL=y
+BR2_PACKAGE_CA_CERTIFICATES=y
 
 # Root filesystem: must fit the 500 MiB rootfs partition
 BR2_TARGET_ROOTFS_EXT2=y
