@@ -2,12 +2,12 @@ From: az0x-firmware-kit
 Subject: ARM: dts: rk3288-az05-nh08: the video decoder, the codec block at 400 MHz
 
 Add the vdpu node (VDPU1: JPEG / H.264 / VP8 / MPEG decoding) for the az0x-rk-vcodec
-module, sharing the encoder's task queue and reset group, and run the block at
+module, sharing the encoder's task queue, reset group and IOMMU (borrowed: rockchip,iommu-share), and run the block at
 400 MHz while it works (mainline rk3288.dtsi's rate; the driver defaults to 297 MHz).
 
 diff -ruN a/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi b/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi
 --- a/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi	2026-12-02 23:04:27.773900659 +0200
-+++ b/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi	2026-12-02 23:04:38.756489985 +0200
++++ b/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi	2026-12-03 00:27:38.520937898 +0200
 @@ -1,7 +1,9 @@
  // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
  /*
@@ -20,7 +20,7 @@ diff -ruN a/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi b/arch/arm/boot/d
   * (rockchip-linux/kernel develop-5.10). The mainline video-codec node (hantro)
   * stays disabled: both drive the same block.
   */
-@@ -24,6 +26,24 @@
+@@ -24,6 +26,29 @@
  		reset-names = "shared_video_a", "shared_video_h";
  		iommus = <&vpu_mmu>;
  		power-domains = <&power RK3288_PD_VIDEO>;
@@ -39,7 +39,12 @@ diff -ruN a/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi b/arch/arm/boot/d
 +		clock-names = "aclk_vcodec", "hclk_vcodec";
 +		resets = <&cru SRST_VCODEC_AXI>, <&cru SRST_VCODEC_AHB>;
 +		reset-names = "shared_video_a", "shared_video_h";
-+		iommus = <&vpu_mmu>;
++		/*
++		 * behind the encoder's IOMMU without being its master: mainline won't attach an
++		 * IOMMU group of two devices one by one, so az0x-rk-vcodec has the decoder borrow
++		 * the encoder's IOMMU mapping instead
++		 */
++		rockchip,iommu-share = <&vepu>;
 +		power-domains = <&power RK3288_PD_VIDEO>;
 +		rockchip,normal-rates = <400000000>, <0>;
  		rockchip,srv = <&mpp_srv>;

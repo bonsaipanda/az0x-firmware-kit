@@ -770,6 +770,26 @@ static int vdpu_probe(struct platform_device *pdev)
 		mpp->core_id = of_alias_get_id(pdev->dev.of_node, "vdpu");
 	}
 
+	/*
+	 * djaia: behind the encoder's IOMMU (rockchip,iommu-share, see mpp_iommu_probe): wait for
+	 * the encoder to be up first, before anything is set up here (a deferred probe comes back).
+	 */
+	{
+		struct device_node *np = of_parse_phandle(dev->of_node, "rockchip,iommu-share", 0);
+
+		if (np) {
+			struct platform_device *mpdev = of_find_device_by_node(np);
+			struct mpp_dev *master = mpdev ? platform_get_drvdata(mpdev) : NULL;
+			bool ready = master && master->iommu_info;
+
+			of_node_put(np);
+			if (mpdev)
+				platform_device_put(mpdev);
+			if (!ready)
+				return -EPROBE_DEFER;
+		}
+	}
+
 	ret = mpp_dev_probe(mpp, pdev);
 	if (ret) {
 		dev_err(dev, "probe sub driver failed\n");

@@ -9,8 +9,10 @@
  *
  */
 #include <linux/delay.h>
+#include <linux/device.h>
 #include <linux/dma-buf.h>
 #include <linux/dma-mapping.h>
+#include <linux/dma-map-ops.h>
 #include <linux/iommu.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
@@ -537,6 +539,48 @@ mpp_iommu_probe(struct device *dev)
 #ifdef CONFIG_ARM_DMA_USE_IOMMU
 	struct dma_iommu_mapping *mapping;
 #endif
+	/*
+	 * djaia: a device behind another one's IOMMU (the RK3288's decoder behind the encoder's
+	 * vpu_mmu: "rockchip,iommu-share = <&vepu>", no "iommus" of its own). Mainline puts all
+	 * of an IOMMU's masters in one group and won't attach a group of two devices one by one,
+	 * so the decoder isn't in the group at all: it borrows the encoder's arm IOMMU mapping
+	 * (DMA ops: the same IOVAs on the same page table) and shares its mpp_iommu_info (one
+	 * fault handler, one active device at a time: they share a task queue anyway).
+	 */
+	np = of_parse_phandle(dev->of_node, "rockchip,iommu-share", 0);
+	if (np) {
+		struct platform_device *mpdev = of_find_device_by_node(np);
+		struct mpp_dev *master = mpdev ? platform_get_drvdata(mpdev) : NULL;
+
+		of_node_put(np);
+		if (!master || !master->iommu_info) {
+			if (mpdev)
+				platform_device_put(mpdev);
+			return ERR_PTR(-EPROBE_DEFER);
+		}
+		info = master->iommu_info;
+#ifdef CONFIG_ARM_DMA_USE_IOMMU
+		mapping = to_dma_iommu_mapping(master->dev);
+		if (!mapping) {
+			platform_device_put(mpdev);
+			return ERR_PTR(-ENODEV);
+		}
+		kref_get(&mapping->kref);
+		dev->archdata.mapping = mapping;
+		set_dma_ops(dev, get_dma_ops(master->dev));
+		dma_set_max_seg_size(dev, UINT_MAX);
+#endif
+		platform_device_put(mpdev);
+		/*
+		 * the IOMMU is powered (and pages) while one of its consumers runs: the encoder is one
+		 * by the IOMMU core's own link; the decoder, outside the group, needs a link of its own
+		 */
+		if (!device_link_add(dev, &info->pdev->dev, DL_FLAG_STATELESS | DL_FLAG_PM_RUNTIME))
+			dev_warn(dev, "no runtime PM link to the IOMMU\n");
+		dev_info(dev, "IOMMU shared with %s\n", dev_name(master->dev));
+		return info;
+	}
+
 	np = of_parse_phandle(dev->of_node, "iommus", 0);
 	if (!np || !of_device_is_available(np)) {
 		mpp_err("failed to get device node\n");
