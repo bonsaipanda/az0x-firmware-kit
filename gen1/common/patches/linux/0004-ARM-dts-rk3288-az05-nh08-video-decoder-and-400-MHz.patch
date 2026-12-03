@@ -1,0 +1,52 @@
+From: az0x-firmware-kit
+Subject: ARM: dts: rk3288-az05-nh08: the video decoder, the codec block at 400 MHz
+
+Add the vdpu node (VDPU1: JPEG / H.264 / VP8 / MPEG decoding) for the az0x-rk-vcodec
+module, sharing the encoder's task queue, reset group and IOMMU (borrowed: rockchip,iommu-share), and run the block at
+400 MHz while it works (mainline rk3288.dtsi's rate; the driver defaults to 297 MHz).
+
+diff -ruN a/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi b/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi
+--- a/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi	2026-12-02 23:04:27.773900659 +0200
++++ b/arch/arm/boot/dts/rockchip/rk3288-az0x-vcodec.dtsi	2026-12-03 00:27:38.520937898 +0200
+@@ -1,7 +1,9 @@
+ // SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+ /*
+- * az0x firmware kit: the RK3288's hardware video encoder (VEPU1) for Rockchip's
+- * MPP driver (package az0x-rk-vcodec). Nodes as in Rockchip's own rk3288.dtsi
++ * az0x firmware kit: the RK3288's hardware video encoder (VEPU1) and decoder (VDPU1)
++ * for Rockchip's MPP driver (package az0x-rk-vcodec). Both share the block's clock, run
++ * at 400 MHz while working (mainline's rk3288.dtsi rate for this block; the driver's own
++ * default is 297 MHz). Nodes as in Rockchip's own rk3288.dtsi
+  * (rockchip-linux/kernel develop-5.10). The mainline video-codec node (hantro)
+  * stays disabled: both drive the same block.
+  */
+@@ -24,6 +26,29 @@
+ 		reset-names = "shared_video_a", "shared_video_h";
+ 		iommus = <&vpu_mmu>;
+ 		power-domains = <&power RK3288_PD_VIDEO>;
++		rockchip,normal-rates = <400000000>, <0>;
++		rockchip,srv = <&mpp_srv>;
++		rockchip,taskqueue-node = <0>;
++		rockchip,resetgroup-node = <0>;
++	};
++
++	vdpu: vdpu@ff9a0400 {
++		compatible = "rockchip,vpu-decoder-rk3288";
++		reg = <0x0 0xff9a0400 0x0 0x400>;
++		interrupts = <GIC_SPI 10 IRQ_TYPE_LEVEL_HIGH>;
++		interrupt-names = "irq_dec";
++		clocks = <&cru ACLK_VCODEC>, <&cru HCLK_VCODEC>;
++		clock-names = "aclk_vcodec", "hclk_vcodec";
++		resets = <&cru SRST_VCODEC_AXI>, <&cru SRST_VCODEC_AHB>;
++		reset-names = "shared_video_a", "shared_video_h";
++		/*
++		 * behind the encoder's IOMMU without being its master: mainline won't attach an
++		 * IOMMU group of two devices one by one, so az0x-rk-vcodec has the decoder borrow
++		 * the encoder's IOMMU mapping instead
++		 */
++		rockchip,iommu-share = <&vepu>;
++		power-domains = <&power RK3288_PD_VIDEO>;
++		rockchip,normal-rates = <400000000>, <0>;
+ 		rockchip,srv = <&mpp_srv>;
+ 		rockchip,taskqueue-node = <0>;
+ 		rockchip,resetgroup-node = <0>;

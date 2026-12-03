@@ -52,6 +52,15 @@ image's `/usr/lib/firmware`: `brcm/brcmfmac4345[56]-sdio.{bin,txt}`,
 `brcm/BCM4345C0.hcd`, `brcm/BCM4345C5.hcd`, `eta5805-dsp-nh08.bin` and
 `ilitek/`.
 
+## SSH for development
+
+`AZ0X_SSH_AUTHORIZED_KEYS=<file>` puts public keys in root's
+`authorized_keys`. For development images, `AZ0X_SSH_NO_PASSWORD=1` also lets
+root log in over SSH with no key and no password (USB and Wi-Fi). This is for
+development images only: it opens root to anyone on the same network, so
+don't hand such an image to anyone. On a running unit the same thing for one
+boot is `kill $(cat /var/run/dropbear.pid); dropbear -R -B`.
+
 ## Update Mode
 
 Hold Left Deck **CUE + SAVED LOOP + AUTO LOOP** while powering on

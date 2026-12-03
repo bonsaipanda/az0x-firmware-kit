@@ -47,6 +47,15 @@ if [ -n "${AZ0X_SSH_AUTHORIZED_KEYS:-}" ]; then
 	chmod 0700 "$TARGET_DIR/root/.ssh"
 fi
 
+# Optional, development images only: let root log in over SSH without a
+# password or key (root has no password unless BR2_TARGET_GENERIC_ROOT_PASSWD
+# is set). It opens root to anyone on the same network. Set AZ0X_SSH_NO_PASSWORD=1.
+if [ "${AZ0X_SSH_NO_PASSWORD:-0}" = 1 ]; then
+	echo 'DROPBEAR_ARGS="-B"' > "$TARGET_DIR/etc/default/dropbear"
+else
+	rm -f "$TARGET_DIR/etc/default/dropbear"
+fi
+
 cat > "$TARGET_DIR/etc/az0x-kit-release" <<EOF
 DEVICE=$DEVICE
 KIT_VERSION=$(git -C "$BR2_EXTERNAL_AZ0X_PATH" describe --always --dirty 2>/dev/null || echo unknown)
