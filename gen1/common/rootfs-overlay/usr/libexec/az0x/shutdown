@@ -2,8 +2,15 @@
 # Shutdown steps (inittab). Normally: stop services, unmount everything.
 # During az0x-update keep /run (the RAM updater lives there) and only make
 # the disks read-only.
-/etc/init.d/rcK
+#
+# Every step goes to /data/az0x/logs/shutdown-1.log (the last 5 shutdowns are
+# kept, 1 is the newest), each line written straight to the disk, so a
+# shutdown that gets stuck shows where it stopped. A step that hangs (an
+# unmount of a failing SD card) is given up on after a time limit, logged
+# with what the stuck processes are doing, and the shutdown goes on.
+
 if [ -f /run/az0x-update/stage2 ]; then
+	/etc/init.d/rcK
 	# Stop every process first (init would only do it after this script),
 	# so nothing keeps /data or the image's disk open for writing and they
 	# can become read-only.
@@ -12,6 +19,98 @@ if [ -f /run/az0x-update/stage2 ]; then
 	awk '$1 ~ /^\/dev\// { print $2 }' /proc/mounts | while read -r m; do
 		mount -o remount,ro "$m" 2>/dev/null
 	done
-else
-	umount -a -r
+	exit 0
 fi
+
+DIR=/data/az0x/logs
+LOG=$DIR/shutdown-1.log
+
+# One line to the log, on the disk at once (fsync of this file only: a plain
+# sync would wait for every disk, the stuck one too).
+log() {
+	[ -n "$LOG" ] || return 0
+	printf '%s %s\n' "$(cut -d' ' -f1 /proc/uptime)" "$*" |
+		dd of="$LOG" oflag=append conv=notrunc,fsync 2>/dev/null
+}
+# Several lines (a command's output) the same way.
+logcmd() {
+	[ -n "$LOG" ] || return 0
+	{ echo "-- $*"; "$@" 2>&1; } |
+		dd of="$LOG" oflag=append conv=notrunc,fsync 2>/dev/null
+}
+# What every process that is stuck in the kernel (state D) is waiting on.
+stuck() {
+	for s in /proc/[0-9]*/stat; do
+		p=${s%/stat}; p=${p#/proc/}
+		st=$(cut -d' ' -f3 "$s" 2>/dev/null)
+		[ "$st" = D ] || continue
+		log "stuck: pid $p $(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null) wchan=$(cat /proc/$p/wchan 2>/dev/null)"
+		[ -r /proc/$p/stack ] && logcmd cat /proc/$p/stack
+	done
+}
+# Run a step with a time limit (seconds). 0: done; 1: failed; 2: gave up.
+limit() {
+	t=$1; shift
+	"$@" &
+	pid=$!
+	n=0
+	while kill -0 $pid 2>/dev/null; do
+		if [ $n -ge $((t * 10)) ]; then
+			log "  still running after $t s, giving up on it: $*"
+			stuck
+			return 2
+		fi
+		usleep 100000
+		n=$((n + 1))
+	done
+	wait $pid
+	[ $? -eq 0 ] && return 0 || return 1
+}
+
+if mountpoint -q /data && mkdir -p "$DIR" 2>/dev/null; then
+	i=4
+	while [ $i -ge 1 ]; do
+		[ -f "$DIR/shutdown-$i.log" ] && mv "$DIR/shutdown-$i.log" "$DIR/shutdown-$((i + 1)).log"
+		i=$((i - 1))
+	done
+	: > "$LOG"
+else
+	LOG=
+fi
+
+log "== az0x shutdown $(date -u +%Y-%m-%dT%H:%M:%SZ), $(cat /etc/az0x-kit-release 2>/dev/null | head -n 1)"
+log "asked by: $(cat /run/az0x-shutdown-why 2>/dev/null || echo 'unknown (poweroff / reboot from a shell or triggerhappy)')"
+for w in /sys/class/watchdog/watchdog*; do
+	[ -d "$w" ] && log "watchdog $(basename "$w"): state=$(cat $w/state 2>/dev/null) timeout=$(cat $w/timeout 2>/dev/null) timeleft=$(cat $w/timeleft 2>/dev/null)"
+done
+logcmd cat /proc/mounts
+logcmd ps
+
+# The services, newest first (what rcK does), each on its own.
+for s in $(ls -r /etc/init.d/S??* 2>/dev/null); do
+	[ -x "$s" ] || continue
+	log "stop $s"
+	limit 10 "$s" stop >/dev/null 2>&1
+	r=$?
+	[ $r -eq 1 ] && log "  failed"
+done
+log "services stopped"
+
+# Every mount except the root and /data, deepest first.
+for m in $(awk '$2 != "/" && $2 != "/data" { print $2 }' /proc/mounts | sort -r); do
+	case $m in /proc|/sys|/dev|/dev/pts) continue ;; esac
+	log "umount $m"
+	limit 15 umount -r "$m"
+	case $? in
+		1) log "  failed ($(grep " $m " /proc/mounts | cut -d' ' -f4 | cut -d, -f1))" ;;
+		2) ;;
+	esac
+done
+log "unmounted; the kernel's last messages:"
+[ -n "$LOG" ] && dmesg | tail -n 40 | dd of="$LOG" oflag=append conv=notrunc,fsync 2>/dev/null
+log "/data last; then init stops the remaining processes and asks the kernel to power off / restart"
+
+LOG=
+umount -r /data 2>/dev/null || mount -o remount,ro /data 2>/dev/null
+umount -a -r 2>/dev/null
+exit 0
