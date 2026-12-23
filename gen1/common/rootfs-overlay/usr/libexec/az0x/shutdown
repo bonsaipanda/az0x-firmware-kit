@@ -99,6 +99,9 @@ log "services stopped"
 # Every mount except the root and /data, deepest first.
 for m in $(awk '$2 != "/" && $2 != "/data" { print $2 }' /proc/mounts | sort -r); do
 	case $m in /proc|/sys|/dev|/dev/pts) continue ;; esac
+	# (a file bind-mounted over another, as a test copy of this script: its
+	# "umount -r" would fall back to making its whole disk, /data, read-only)
+	[ -d "$m" ] || continue
 	log "umount $m"
 	limit 15 umount -r "$m"
 	case $? in
