@@ -43,9 +43,10 @@ code=$?
 end=$(cut -d. -f1 /proc/uptime)
 logger -t az0x "app exited with $code after $((end - start)) s"
 
+# (the shutdown log says who asked)
 case $code in
-	10) exec poweroff ;;
-	11) exec reboot ;;
+	10) echo "app exited with 10: power off" > /run/az0x-shutdown-why; exec poweroff ;;
+	11) echo "app exited with 11: restart" > /run/az0x-shutdown-why; exec reboot ;;
 	12) sync; exec /usr/sbin/az0x-reboot loader ;;
 esac
 
